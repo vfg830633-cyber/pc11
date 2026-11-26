@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>本地快速检索工具</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+    }
+    body {
+      background: #f3f4f6;
+      color: #1f2937;
+      margin: 0;
+      padding: 24px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 960px;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0;
+      color: #111827;
+    }
+    .badge {
+      font-size: 12px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 240px;
+      padding: 10px 14px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .btn {
+      padding: 10px 16px;
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    .btn:hover {
+      background: #1d4ed8;
+    }
+    .btn-secondary {
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .btn-secondary:hover {
+      background: #d1d5db;
+    }
+    .btn-success {
+      background: #059669;
+      color: #ffffff;
+    }
+    .btn-success:hover {
+      background: #047857;
+    }
+    .btn-danger {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+    .btn-danger:hover {
+      background: #fecaca;
+    }
+    .stats-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: #6b7280;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .result-list {
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      max-height: 540px;
+      overflow-y: auto;
+      background: #fafafa;
+    }
+    .result-item {
+      padding: 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid #f3f4f6;
+      font-size: 14px;
+      line-height: 1.6;
+      word-break: break-all;
+    }
+    .result-item:last-child {
+      border-bottom: none;
+    }
+    .result-meta {
+      font-size: 12px;
+      color: #9ca3af;
+      margin-bottom: 4px;
+    }
+    mark {
+      background: #fef08a;
+      color: #854d0e;
+      padding: 0 3px;
+      border-radius: 3px;
+      font-weight: 600;
+    }
+    .empty {
+      padding: 48px 20px;
+      text-align: center;
+      color: #9ca3af;
+      font-size: 14px;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>本地多文件关键词检索工具</h1>
+      <span class="badge">纯浏览器本地运算 · 数据不上传云端</span>
+    </div>
+
+    <div class="toolbar">
+      <input type="text" id="searchInput" placeholder="输入关键词实时筛选（空格分隔多个关键词，需同时匹配）...">
+      <input type="file" id="fileInput" multiple accept=".txt,.csv,.json,.md,.log" style="display:none">
+      <button class="btn" onclick="document.getElementById('fileInput').click()">导入本地文件</button>
+      <button class="btn btn-secondary" onclick="loadSampleData()">加载示例</button>
+      <button class="btn btn-success" onclick="exportFilteredCSV()">导出匹配结果</button>
+      <button class="btn btn-danger" onclick="clearData()">清空</button>
+    </div>
+
+    <div class="stats-bar">
+      <span id="stats">当前已加载 0 条数据</span>
+      <span>支持格式：TXT / CSV / JSON / MD / LOG</span>
+    </div>
+
+    <div class="result-list" id="resultList">
+      <div class="empty">请点击“导入本地文件”选择电脑或手机中的文档，或点击“加载示例”测试搜索效果</div>
+    </div>
+  </div>
+
+  <script>
+    let records = [];
+    let currentFiltered = [];
+
+    const searchInput = document.getElementById('searchInput');
+    const fileInput = document.getElementById('fileInput');
+    const resultList = document.getElementById('resultList');
+    const stats = document.getElementById('stats');
+
+    fileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
+      for (const file of files) {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+        lines.forEach((line, idx) => {
+          records.push({
+            source: file.name,
+            lineNum: idx + 1,
+            content: line
+          });
+        });
+      }
+      fileInput.value = '';
+      renderResults();
+    });
+
+    function loadSampleData() {
+      records = [
+        { source: '客户跟进表.csv', lineNum: 1, content: '金先生 | 需求：企业展示官网 | 地区：首尔 | 备注：已加联系方式，待发报价' },
+        { source: '客户跟进表.csv', lineNum: 2, content: '朴女士 | 需求：独立站商城 | 地区：釜山 | 备注：需要支持多语言切换' },
+        { source: '服务清单.txt', lineNum: 1, content: '基础静态网页托管方案 - 适用于 Cloudflare Pages 与 GitHub Pages' },
+        { source: '服务清单.txt', lineNum: 2, content: '在线客服插件集成 - 支持网页端即时沟通与后台消息提醒' }
+      ];
+      renderResults();
+    }
+
+    function clearData() {
+      records = [];
+      currentFiltered = [];
+      searchInput.value = '';
+      stats.textContent = '当前已加载 0 条数据';
+      resultList.innerHTML = '<div class="empty">数据已清空，请重新导入本地文件</div>';
+    }
+
+    searchInput.addEventListener('input', renderResults);
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        "'": '&#39;',
+        '"': '&quot;'
+      }[tag]));
+    }
+
+    function renderResults() {
+      const query = searchInput.value.trim();
+      const keywords = query ? query.toLowerCase().split(/\s+/) : [];
+
+      currentFiltered = records.filter(item => {
+        if (!keywords.length) return true;
+        const lower = item.content.toLowerCase();
+        return keywords.every(kw => lower.includes(kw));
+      });
+
+      stats.textContent = `共加载 ${records.length} 条记录，匹配到 ${currentFiltered.length} 条结果（页面最多展示前 300 条）`;
+
+      if (!currentFiltered.length) {
+        resultList.innerHTML = '<div class="empty">未找到匹配的内容</div>';
+        return;
+      }
+
+      resultList.innerHTML = currentFiltered.slice(0, 300).map(item => {
+        let highlighted = escapeHTML(item.content);
+        keywords.forEach(kw => {
+          const safeKw = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regex = new RegExp(`(${safeKw})`, 'gi');
+          highlighted = highlighted.replace(regex, '<mark>$1</mark>');
+        });
+        return `
+          <div class="result-item">
+            <div class="result-meta">来源文件：${escapeHTML(item.source)} · 第 ${item.lineNum} 行</div>
+            <div>${highlighted}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function exportFilteredCSV() {
+      if (!currentFiltered.length) {
+        alert('当前没有可导出的匹配结果');
+        return;
+      }
+      const header = ['来源文件', '行号', '匹配内容'];
+      const rows = currentFiltered.map(item => [
+        `"${item.source.replace(/"/g, '""')}"`,
+        item.lineNum,
+        `"${item.content.replace(/"/g, '""')}"`
+      ].join(','));
+
+      const csvContent = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `检索结果_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
